@@ -1,0 +1,42 @@
+name: Full live bundle benchmark
+on:
+  push:
+    branches: [codex/live-benchmark]
+    paths: ['live-test.mjs', 'bundle.mjs', '.github/workflows/live-benchmark.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: full-live-benchmark
+  cancel-in-progress: true
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch core and feeds
+        shell: bash
+        run: |
+          started=$SECONDS
+          work="$RUNNER_TEMP/nekomind"
+          mkdir -p "$work"
+          version=1.14.8
+          archive="sing-box-$version-linux-amd64.tar.gz"
+          curl --fail --silent --show-error --location --max-time 90 \
+            "https://github.com/SagerNet/sing-box/releases/download/v$version/$archive" -o "$work/$archive"
+          tar -xzf "$work/$archive" -C "$work"
+          echo "PILOT_CORE=$work/${archive%.tar.gz}/sing-box" >> "$GITHUB_ENV"
+          echo "PILOT_FEEDS=$work" >> "$GITHUB_ENV"
+          for protocol in ss vless vmess; do
+            curl --fail --silent --show-error --location --max-time 45 \
+              "https://raw.githubusercontent.com/barry-far/V2ray-config/main/Splitted-By-Protocol/$protocol.txt" -o "$work/barry-$protocol.txt"
+            curl --fail --silent --show-error --location --max-time 45 \
+              "https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/filtered/subs/$protocol.txt" -o "$work/matin-$protocol.txt"
+          done
+          echo "Core and feed download time: $((SECONDS - started)) seconds"
+      - name: Time all endpoint groups
+        shell: bash
+        run: node live-test.mjs "$PILOT_CORE" "$PILOT_FEEDS"/{barry,matin}-{ss,vless,vmess}.txt | tee -a "$GITHUB_STEP_SUMMARY"
