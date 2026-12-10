@@ -1,0 +1,29 @@
+name: Daily bundle
+on:
+  schedule:
+    - cron: '17 2 * * *'
+  workflow_dispatch:
+concurrency: daily-bundle
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Collect and group configurations
+        run: python3 collect.py "$RUNNER_TEMP/configs"
+      - name: Seal and verify
+        env:
+          BUNDLE_AES: ${{ secrets.BUNDLE_AES }}
+          BUNDLE_SIGNING_PEM: ${{ secrets.BUNDLE_SIGNING_PEM }}
+        run: |
+          test -n "$BUNDLE_AES" && test -n "$BUNDLE_SIGNING_PEM" || { echo 'Configure BUNDLE_AES and BUNDLE_SIGNING_PEM in Actions secrets'; exit 1; }
+          node publish.mjs "$RUNNER_TEMP/configs" "$RUNNER_TEMP/starter.bundle"
+      - name: Publish versioned bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "daily-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" "$RUNNER_TEMP/starter.bundle" --target "$GITHUB_SHA" --title "Daily starter bundle" --notes "Grouped by protocol, host, and port. Connectivity unverified." --latest
