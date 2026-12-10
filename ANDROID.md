@@ -10,3 +10,9 @@ Configure `BUNDLE_AES` as Base64 of 32 random bytes and `BUNDLE_SIGNING_PEM` as 
 
 The benchmark logs aggregate counts and verifies the example in memory. GitHub runs the schedule on the default branch. A manual run on the publishing branch can create its first bundle. The workflow updates the bundle as a versioned release after testing and verification succeed.
 
+
+## Hosted acceptance run
+
+GitHub Actions run 48564064168 completed successfully on the benchmark branch. The scan, selection, and cryptographic verification step took 422 seconds. The run verifies the bundle in memory and reports aggregate counts in its GitHub Actions job summary. Selection retains up to 50 distinct endpoint groups per protocol and can return fewer when the feed does not yield 50 passing groups.
+
+For device acceptance, test first launch with GitHub reachable, GitHub blocked, and a cached bundle near 24 hours old. Mix protocols in early probe slots, use HTTPS verification on-device, and fall back to existing discovery if the tested candidates fail. Record the network, time from Tap to Connect to first verified HTTPS response, and success within a fixed window. The test signer is ephemeral. Production builds need the repository signing public key and a matching AES key.
