@@ -1,29 +1,49 @@
-name: Daily bundle
+name: Daily verified bundle
 on:
   schedule:
-    - cron: '17 2 * * *'
+    - cron: '0 8 * * *' # 08:00 UTC/GMT every day (GitHub may start scheduled runs a few minutes late)
   workflow_dispatch:
-concurrency: daily-bundle
 permissions:
   contents: write
+concurrency:
+  group: daily-bundle
+  cancel-in-progress: false
 jobs:
   publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Collect and group configurations
-        run: python3 collect.py "$RUNNER_TEMP/configs"
-      - name: Seal and verify
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Download sing-box
+        run: |
+          version=1.14.8
+          name="sing-box-$version-linux-amd64"
+          curl -fLsS --max-time 90 "https://github.com/SagerNet/sing-box/releases/download/v$version/$name.tar.gz" \
+            | tar -xz -C "$RUNNER_TEMP"
+          echo "CORE=$RUNNER_TEMP/$name/sing-box" >> "$GITHUB_ENV"
+      - name: Fetch, dedupe, TCP test, real delay test, seal
         env:
           BUNDLE_AES: ${{ secrets.BUNDLE_AES }}
           BUNDLE_SIGNING_PEM: ${{ secrets.BUNDLE_SIGNING_PEM }}
         run: |
-          test -n "$BUNDLE_AES" && test -n "$BUNDLE_SIGNING_PEM" || { echo 'Configure BUNDLE_AES and BUNDLE_SIGNING_PEM in Actions secrets'; exit 1; }
-          node publish.mjs "$RUNNER_TEMP/configs" "$RUNNER_TEMP/starter.bundle"
-      - name: Publish versioned bundle
+          test -n "$BUNDLE_AES" && test -n "$BUNDLE_SIGNING_PEM" || { echo 'Set BUNDLE_AES and BUNDLE_SIGNING_PEM in Actions secrets'; exit 1; }
+          ulimit -n 65536
+          node daily.mjs "$CORE" "$RUNNER_TEMP/out"
+          { echo '```json'; cat "$RUNNER_TEMP/out/stats.json"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Publish release and prune old ones
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "daily-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" "$RUNNER_TEMP/starter.bundle" --target "$GITHUB_SHA" --title "Daily starter bundle" --notes "Grouped by protocol, host, and port. Connectivity unverified." --latest
+        run: |
+          tag="daily-$(date -u +%Y-%m-%d)-${GITHUB_RUN_ID}"
+          gh release create "$tag" "$RUNNER_TEMP/out/starter.bundle" "$RUNNER_TEMP/out/stats.json" \
+            --target "$GITHUB_SHA" --title "Verified bundle $(date -u +%Y-%m-%d)" \
+            --notes "Configs that passed TCP and real-delay tests. Signed and encrypted (CB01)." --latest
+          cutoff="$(date -u -d '7 days ago' +%Y-%m-%dT%H:%M:%SZ)"
+          gh release list --limit 200 --json tagName,createdAt \
+            --jq ".[] | select(.tagName | startswith(\"daily-\")) | select(.createdAt < \"$cutoff\") | .tagName" \
+            | while read -r old; do gh release delete "$old" --yes --cleanup-tag; done
