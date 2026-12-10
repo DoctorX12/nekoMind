@@ -237,5 +237,7 @@ if (process.env.PILOT_EXAMPLE) {
   }, null, 2));
 }
 console.log(JSON.stringify({ verified: passing.length, bundled: candidates.length,
+  bundledByProtocol: Object.fromEntries(protocols.map(protocol =>
+    [protocol, candidates.filter(candidate => candidate.protocol === protocol).length])),
   bytes: bundle.length, tamperRejected: true,
   elapsedSeconds: elapsedSeconds() }));
