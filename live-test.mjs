@@ -212,12 +212,12 @@ assert.ok(passing.length, 'No live proxy returned HTTP 204');
 const output = process.env.PILOT_OUTPUT;
 const key = output ? Buffer.from(process.env.BUNDLE_AES ?? '', 'base64') : randomBytes(32);
 assert.equal(key.length, 32, 'BUNDLE_AES must encode 32 bytes');
-const { publicKey, privateKey } = output ? {
+const { publicKey, privateKey } = output && !process.env.PILOT_EXAMPLE ? {
   privateKey: createPrivateKey(process.env.BUNDLE_SIGNING_PEM ?? ''),
   publicKey: createPublicKey(await readFile(new URL('./verify.pem', import.meta.url))),
 } : generateKeyPairSync('ed25519');
 const candidates = protocols.flatMap(protocol => passing.filter(entry => entry.protocol === protocol)
-  .sort((a, b) => a.elapsedMs - b.elapsedMs).slice(0, 16));
+  .sort((a, b) => a.elapsedMs - b.elapsedMs).slice(0, 50));
 const input = Buffer.from(JSON.stringify({
   version: 1, testedAt: new Date().toISOString(), candidates, stats,
 }));
@@ -228,6 +228,14 @@ const modified = Buffer.from(bundle);
 modified[32] ^= 1;
 assert.throws(() => open(modified, key, publicKey), /signature/);
 if (output) await writeFile(output, bundle);
+if (process.env.PILOT_EXAMPLE) {
+  await writeFile(output + '.pub', publicKey.export({ format: 'der', type: 'spki' }).toString('base64'));
+  await writeFile(output + '.json', JSON.stringify({
+    testedAt: JSON.parse(input).testedAt, stats, elapsedSeconds: elapsedSeconds(),
+    bundled: Object.fromEntries(protocols.map(protocol =>
+      [protocol, candidates.filter(candidate => candidate.protocol === protocol).length])),
+  }, null, 2));
+}
 console.log(JSON.stringify({ verified: passing.length, bundled: candidates.length,
   bytes: bundle.length, tamperRejected: true,
   elapsedSeconds: elapsedSeconds() }));
