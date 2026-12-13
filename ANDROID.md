@@ -73,6 +73,11 @@ fun openBundle(bundle: ByteArray, aesKey: ByteArray, publicKeyDer: ByteArray): S
 
 ## Payload (version 1)
 
+The optional top-level `edgeIpv4` array contains unique IPv4 strings from the
+latest 20 ippscan posts, newest first. Use these only for Edge address searches.
+An empty or missing list permits fallback to bundled addresses. The release
+summary reports `edgeIpv4Count` separately from proxy counts.
+
 The decrypted text is UTF-8 JSON:
 
 ```json

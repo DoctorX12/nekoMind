@@ -6,6 +6,7 @@
 // Env:   BUNDLE_AES (base64 32 bytes), BUNDLE_SIGNING_PEM (Ed25519 PKCS#8 PEM).
 //        LOCAL_EXAMPLE=1 uses throwaway keys instead (for local runs only).
 import assert from 'node:assert/strict';
+import { collectEdgeIpv4 } from './ippscan.mjs';
 import { execFile, spawn } from 'node:child_process';
 import { createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes } from 'node:crypto';
 import { lookup } from 'node:dns/promises';
@@ -345,7 +346,11 @@ try {
 
   // ------------------------------------------------------------ 5. seal
   const testedAt = new Date().toISOString();
-  const payload = Buffer.from(JSON.stringify({ version: 1, testedAt, candidates, stats }));
+  const edgeIpv4 = await collectEdgeIpv4(fetchText, privateV4).catch(() => {
+    log({ stage: 'ippscan', unavailable: true });
+    return [];
+  });
+  const payload = Buffer.from(JSON.stringify({ version: 1, testedAt, candidates, edgeIpv4, stats }));
   let key, privateKey, publicKey;
   if (process.env.LOCAL_EXAMPLE) {
     key = randomBytes(32);
@@ -367,7 +372,7 @@ try {
   await mkdir(outDir, { recursive: true, mode: 0o700 });
   await writeFile(join(outDir, 'starter.bundle'), bundle);
   const summary = { testedAt, elapsedSeconds: seconds(), bytes: bundle.length,
-    bundled: candidates.length, sources: sourceStats, stats };
+    bundled: candidates.length, edgeIpv4Count: edgeIpv4.length, sources: sourceStats, stats };
   await writeFile(join(outDir, 'stats.json'), JSON.stringify(summary, null, 2));
   if (process.env.LOCAL_EXAMPLE) {
     await writeFile(join(outDir, 'test-aes.b64'), key.toString('base64') + '\n', { mode: 0o600 });
