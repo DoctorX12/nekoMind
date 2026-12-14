@@ -10,7 +10,10 @@ Every day at 08:00 UTC/GMT, the `Daily verified bundle` workflow runs `daily.mjs
 3. **TCP test** each unique host:port with a 3 s connect. Private and reserved addresses are skipped.
 4. **Real-delay test** each remaining config through sing-box (Clash API URL test against
    `https://www.gstatic.com/generate_204`, 5 s timeout).
-5. **Seal** every config that passed into `starter.bundle`. It is published as the latest release
+5. **Verify exit country** through each passing proxy using an HTTPS Cloudflare trace.
+   Only a successful response with a valid ISO country code qualifies. If none qualify,
+   the previous release stays available.
+6. **Seal** every qualifying config into `starter.bundle`. It is published as the latest release
    with `stats.json` (aggregate counts only). Releases older than 7 days are deleted.
 
 Logs and `stats.json` never contain links. App integration: [ANDROID.md](ANDROID.md).

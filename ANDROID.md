@@ -1,8 +1,8 @@
 # Android integration (nekoplus)
 
 A new bundle is published every day at about 08:00 UTC, but GitHub can start scheduled runs late.
-It contains every config that passed both a TCP connect and a sing-box real-delay test on a
-GitHub-hosted runner.
+The GitHub runner requires TCP reachability, a passing sing-box real-delay test,
+and a verified exit country for every published config.
 
 ## Download
 
@@ -73,8 +73,8 @@ fun openBundle(bundle: ByteArray, aesKey: ByteArray, publicKeyDer: ByteArray): S
 
 ## Payload (version 1)
 
-Each candidate may include two uppercase ISO country codes. An empty or missing
-field means the lookup was unavailable. Older bundles remain valid.
+New candidates require an uppercase ISO exit country code. Endpoint country is
+optional. Older bundles may omit both fields.
 
 - `endpointCountry` estimates the country of the IP used in the runner's TCP
   and delay checks using IPtoASN country ranges. Use it as a display hint only.
@@ -97,10 +97,10 @@ The decrypted text is UTF-8 JSON:
   "version": 1,
   "testedAt": "2026-12-10T16:20:50.325Z",
   "candidates": [
-    { "uri": "vless://…", "protocol": "vless", "elapsedMs": 212 }
+    { "uri": "vless://…", "protocol": "vless", "elapsedMs": 212, "endpointCountry": "DE", "exitCountry": "NL" }
   ],
   "stats": {
-    "vless": { "fetched": 12445, "unique": 6637, "tcpPassed": 4641, "delayPassed": 432, "bundled": 432 }
+    "vless": { "fetched": 12445, "unique": 6637, "tcpPassed": 4641, "delayPassed": 432, "countryVerified": 401, "bundled": 401 }
   }
 }
 ```

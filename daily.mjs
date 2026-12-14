@@ -7,6 +7,7 @@
 //        LOCAL_EXAMPLE=1 uses throwaway keys instead (for local runs only).
 import assert from 'node:assert/strict';
 import { collectEdgeIpv4 } from './ippscan.mjs';
+import { verifiedExitCountry } from './exit-country.mjs';
 import { execFile, spawn } from 'node:child_process';
 import { createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes } from 'node:crypto';
 import { lookup } from 'node:dns/promises';
@@ -225,9 +226,9 @@ async function exitCountry(port) {
     const { stdout } = await execute('curl', [
       '-q', '--silent', '--fail', '--max-time', '5', '--max-filesize', '4096',
       '--noproxy', '', '--proxy', 'socks5h://127.0.0.1:' + port,
-      'https://www.cloudflare.com/cdn-cgi/trace',
+      '--write-out', '\n%{http_code}', 'https://www.cloudflare.com/cdn-cgi/trace',
     ], { timeout: 6500, maxBuffer: 8192 });
-    return stdout.match(/^loc=([A-Z]{2})\r?$/m)?.[1] ?? '';
+    return stdout.endsWith('\n200') ? verifiedExitCountry(stdout.slice(0, -4)) : '';
   } catch {
     return '';
   }
@@ -300,7 +301,7 @@ async function runBatch(entries, port, results) {
 // ---------------------------------------------------------------- pipeline
 try {
   const stats = Object.fromEntries(PROTOCOLS.map(p =>
-    [p, { fetched: 0, unique: 0, tcpPassed: 0, delayPassed: 0, bundled: 0 }]));
+    [p, { fetched: 0, unique: 0, tcpPassed: 0, delayPassed: 0, countryVerified: 0, bundled: 0 }]));
   const sourceStats = { sources: SOURCES.length, failed: 0 };
 
   const fetched = [];
@@ -358,6 +359,12 @@ try {
   });
   for (const entry of results.keys()) stats[entry.protocol].delayPassed++;
   log({ stage: 'delay', passed: results.size, elapsedSeconds: seconds() });
+  for (const entry of results.keys()) {
+    if (entry.exitCountry) stats[entry.protocol].countryVerified++;
+    else results.delete(entry);
+  }
+  log({ stage: 'exit-country', verified: results.size });
+  assert.ok(results.size, 'No verified exit countries. Keeping the previous release.');
 
   const ipFile = join(workspace, 'endpoints.json');
   await writeFile(ipFile, JSON.stringify([...results.keys()].map(entry => entry.testOutbound.server)));
@@ -377,10 +384,10 @@ try {
     return kept.map(([entry, elapsedMs]) => ({
       uri: entry.uri, protocol, elapsedMs,
       endpointCountry: countries[entry.testOutbound.server] ?? '',
-      exitCountry: entry.exitCountry ?? '',
+      exitCountry: entry.exitCountry,
     }));
   });
-  assert.ok(candidates.length, 'No config passed the real delay test');
+  assert.ok(candidates.length && candidates.every(candidate => candidate.exitCountry), 'Missing verified exit country');
 
   // ------------------------------------------------------------ 5. seal
   const testedAt = new Date().toISOString();
