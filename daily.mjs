@@ -16,6 +16,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
+import { fileURLToPath } from 'node:url';
 import { open, seal } from './bundle.mjs';
 
 const [core, outDir] = process.argv.slice(2);
@@ -219,14 +220,34 @@ async function validConfig(path) {
   try { await execute(resolve(core), ['check', '-c', path]); return true; } catch { return false; }
 }
 
+async function exitCountry(port) {
+  try {
+    const { stdout } = await execute('curl', [
+      '-q', '--silent', '--fail', '--max-time', '5', '--max-filesize', '4096',
+      '--noproxy', '', '--proxy', 'socks5h://127.0.0.1:' + port,
+      'https://www.cloudflare.com/cdn-cgi/trace',
+    ], { timeout: 6500, maxBuffer: 8192 });
+    return stdout.match(/^loc=([A-Z]{2})\r?$/m)?.[1] ?? '';
+  } catch {
+    return '';
+  }
+}
+
 async function runBatch(entries, port, results) {
   if (!entries.length) return;
   const secret = randomBytes(16).toString('hex');
+  const firstPort = 21000 + (port - 47100) * settings.batchSize;
   const config = {
     log: { disabled: true },
     outbounds: [...entries.map((entry, index) => ({ ...entry.testOutbound, tag: 'p' + index })),
       { type: 'direct', tag: 'direct' }],
-    route: { final: 'direct' },
+    inbounds: entries.map((_, index) => ({
+      type: 'socks', tag: 'in' + index, listen: '127.0.0.1', listen_port: firstPort + index,
+    })),
+    route: {
+      rules: entries.map((_, index) => ({ inbound: ['in' + index], action: 'route', outbound: 'p' + index })),
+      final: 'direct',
+    },
     experimental: { clash_api: { external_controller: '127.0.0.1:' + port, secret } },
   };
   const path = join(workspace, port + '.json');
@@ -261,6 +282,9 @@ async function runBatch(entries, port, results) {
         const { delay: ms } = await response.json();
         if (response.ok && Number.isFinite(ms) && ms > 0) results.set(entries[index], ms);
       } catch { /* failed real delay */ }
+    });
+    if (ready) await pool([...entries.keys()].filter(index => results.has(entries[index])), 8, async index => {
+      entries[index].exitCountry = await exitCountry(firstPort + index);
     });
   } finally {
     child.kill();
@@ -335,12 +359,26 @@ try {
   for (const entry of results.keys()) stats[entry.protocol].delayPassed++;
   log({ stage: 'delay', passed: results.size, elapsedSeconds: seconds() });
 
+  const ipFile = join(workspace, 'endpoints.json');
+  await writeFile(ipFile, JSON.stringify([...results.keys()].map(entry => entry.testOutbound.server)));
+  let countries = {};
+  try {
+    const script = fileURLToPath(new URL('./endpoint-countries.py', import.meta.url));
+    const { stdout } = await execute('python3', [script, ipFile], { timeout: 90000 });
+    countries = JSON.parse(stdout);
+  } catch {
+    log({ stage: 'endpoint-country', unavailable: true });
+  }
   const candidates = PROTOCOLS.flatMap(protocol => {
     const passing = [...results].filter(([entry]) => entry.protocol === protocol)
       .sort((a, b) => a[1] - b[1]);
     const kept = settings.maxPerProtocol ? passing.slice(0, settings.maxPerProtocol) : passing;
     stats[protocol].bundled = kept.length;
-    return kept.map(([entry, elapsedMs]) => ({ uri: entry.uri, protocol, elapsedMs }));
+    return kept.map(([entry, elapsedMs]) => ({
+      uri: entry.uri, protocol, elapsedMs,
+      endpointCountry: countries[entry.testOutbound.server] ?? '',
+      exitCountry: entry.exitCountry ?? '',
+    }));
   });
   assert.ok(candidates.length, 'No config passed the real delay test');
 
@@ -372,6 +410,8 @@ try {
   await mkdir(outDir, { recursive: true, mode: 0o700 });
   await writeFile(join(outDir, 'starter.bundle'), bundle);
   const summary = { testedAt, elapsedSeconds: seconds(), bytes: bundle.length,
+    endpointCountryCount: candidates.filter(c => c.endpointCountry).length,
+    exitCountryCount: candidates.filter(c => c.exitCountry).length,
     bundled: candidates.length, edgeIpv4Count: edgeIpv4.length, sources: sourceStats, stats };
   await writeFile(join(outDir, 'stats.json'), JSON.stringify(summary, null, 2));
   if (process.env.LOCAL_EXAMPLE) {

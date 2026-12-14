@@ -73,6 +73,18 @@ fun openBundle(bundle: ByteArray, aesKey: ByteArray, publicKeyDer: ByteArray): S
 
 ## Payload (version 1)
 
+Each candidate may include two uppercase ISO country codes. An empty or missing
+field means the lookup was unavailable. Older bundles remain valid.
+
+- `endpointCountry` estimates the country of the IP used in the runner's TCP
+  and delay checks using IPtoASN country ranges. Use it as a display hint only.
+- `exitCountry` comes from an HTTPS Cloudflare trace request routed through
+  the passing outbound. Use it to skip a bulk exit lookup after the device
+  confirms connectivity. Prefer a newer on-device exit observation if available.
+
+The release summary reports `endpointCountryCount` and `exitCountryCount`.
+The counts may differ because the two lookups can fail independently.
+
 The optional top-level `edgeIpv4` array contains unique IPv4 strings from the
 latest 20 ippscan posts, newest first. Use these only for Edge address searches.
 An empty or missing list permits fallback to bundled addresses. The release
